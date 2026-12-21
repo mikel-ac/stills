@@ -31,7 +31,7 @@ h1{font:800 44px/1 var(--display);letter-spacing:-.045em;margin:0}
 #menu small,#menu .soft{color:var(--mute)}
 #menu hr{border:0;border-top:1px solid var(--line);margin:6px}
 .label{color:var(--mute);font-size:13px;margin-bottom:-8px}
-h1 span{display:inline-block;width:.2em;height:.2em;background:var(--accent);margin-left:.06em}
+h1 span{display:inline-block;width:.17em;height:.17em;background:var(--accent);margin-left:.085em}
 #search{max-width:260px}
 #banner{margin:8px 28px 0;font-size:13px;color:var(--mute)}
 nav{display:flex;flex-wrap:wrap;gap:4px 22px;padding:14px 28px;border-bottom:1px solid var(--line)}
