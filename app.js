@@ -470,13 +470,16 @@ function openMenu() {
   const item = (label, count, id) => h('button', { 'aria-current': String(state.project === id), onclick: () => openProject(id) },
     h('span', {}, label), h('small', {}, String(count)));
   const active = state.projects.filter(p => !p.archived);
-  menu.replaceChildren(
+  menu.replaceChildren(...[
     item('Todo el archivo', state.refs.length, null),
     ...active.map(p => item(p.name, state.refs.filter(r => r.projects?.includes(p.id)).length, p.id)),
     h('hr'),
     h('button', { onclick: () => { menu.hidePopover(); manageProjects(true); } }, '+ Nuevo proyecto'),
-    state.projects.length ? h('button', { className: 'soft', onclick: () => { menu.hidePopover(); manageProjects(); } }, 'Gestionar proyectos') : null);
+    state.projects.length ? h('button', { className: 'soft', onclick: () => { menu.hidePopover(); manageProjects(); } }, 'Gestionar proyectos') : null
+  ].filter(Boolean));
   menu.showPopover();
+  menu.style.top = menu.style.left = '';
+  if (matchMedia('(max-width: 640px)').matches) return; // en el móvil es un panel inferior
   const at = $('#btnProjects').getBoundingClientRect();
   menu.style.top = at.bottom + 6 + 'px';
   menu.style.left = Math.max(12, Math.min(at.left, innerWidth - menu.offsetWidth - 12)) + 'px';

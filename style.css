@@ -1,7 +1,7 @@
 :root{color-scheme:light dark;--bg:#f3f1ec;--card:#e6e3db;--ink:#171715;--mute:#6d6a63;--line:#d3cfc5;--accent:#2638d9;--on:#fff;
   --display:'Bricolage Grotesque','Helvetica Neue',sans-serif;--body:'Instrument Sans',system-ui,sans-serif}
 @media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#222220;--ink:#eeebe4;--mute:#98948b;--line:#34332f;--accent:#8793ff;--on:#10101c}}
-*{box-sizing:border-box}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--body);padding-bottom:env(safe-area-inset-bottom)}
 button,input,textarea{font:inherit;color:inherit}
@@ -25,7 +25,7 @@ h1{font:800 44px/1 var(--display);letter-spacing:-.045em;margin:0}
 #crumb{display:flex;align-items:center;gap:4px;font:500 24px/1.2 var(--display);color:var(--accent)}
 #crumb button{border:0;color:var(--mute);font-size:24px;line-height:1;padding:2px 8px}
 #menu{position:fixed;inset:auto;margin:0;width:260px;max-height:70dvh;overflow:auto;padding:6px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;box-shadow:0 12px 32px rgba(0,0,0,.28)}
-#menu button{display:flex;justify-content:space-between;gap:12px;width:100%;border:0;text-align:left;padding:10px 12px}
+#menu button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;border:0;text-align:left;padding:10px 12px}
 #menu button:hover{background:var(--card)}
 #menu button[aria-current=true]{color:var(--accent);font-weight:600}
 #menu small,#menu .soft{color:var(--mute)}
@@ -106,4 +106,7 @@ dialog.wide .pad{height:100%;padding:20px 28px;gap:18px}
   .item .blank{font-size:19px;padding:10px}
   dialog{width:100%;max-width:100%;margin:auto 0 0;border-width:1px 0 0;border-radius:10px 10px 0 0}
   #toast{bottom:90px}
+  #menu{inset:auto 0 0 0;width:100%;max-width:100%;border-width:1px 0 0;border-radius:14px 14px 0 0;padding:10px 10px calc(14px + env(safe-area-inset-bottom))}
+  #menu::backdrop{background:rgba(10,10,9,.6)}
+  #menu button{padding:15px 14px;font-size:16px}
 }
