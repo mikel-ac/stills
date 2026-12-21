@@ -2,7 +2,7 @@ import { firebaseConfig } from './config.js';
 
 const DEFAULT_TAGS = ['Montaje','Textura','Color','Música','Sonido','Grafismo','Motion graphics','Experimental','Corporativo']
   .map((name, i) => ({ id: 't' + i, name }));
-const state = { refs: [], tags: DEFAULT_TAGS, active: new Set(), query: '' };
+const state = { refs: [], tags: DEFAULT_TAGS, projects: [], project: null, active: new Set(), query: '' };
 let store, editor = null;
 
 const $ = s => document.querySelector(s);
@@ -97,7 +97,7 @@ async function shrink(blob, max, limit) {
 function localStore() {
   const read = (k, d) => JSON.parse(localStorage.getItem(k) || 'null') ?? d;
   const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
-  const emit = () => { state.refs = read('stills.refs', []); state.tags = read('stills.tags', DEFAULT_TAGS); render(); };
+  const emit = () => { state.refs = read('stills.refs', []); state.tags = read('stills.tags', DEFAULT_TAGS); state.projects = read('stills.projects', []); render(); };
   return {
     start() {
       $('#banner').hidden = false;
@@ -114,7 +114,8 @@ function localStore() {
       write('stills.refs', read('stills.refs', []).filter(r => r.id !== ref.id)); emit();
     },
     async shot(id) { return read('stills.shot.' + id, ''); },
-    async saveTags(tags) { write('stills.tags', tags); emit(); }
+    async saveTags(tags) { write('stills.tags', tags); emit(); },
+    async saveProjects(list) { write('stills.projects', list); emit(); }
   };
 }
 
@@ -138,12 +139,13 @@ async function cloudStore() {
         b.hidden = !!u;
         if (!u) {
           b.replaceChildren(h('button', { className: 'primary', onclick: login }, 'Entrar con Google'));
-          state.refs = []; render(); return;
+          state.refs = []; state.projects = []; render(); return;
         }
         stop.push(F.onSnapshot(F.query(F.collection(db, 'users', u.uid, 'refs'), F.orderBy('created', 'desc')),
           s => { state.refs = s.docs.map(d => d.data()); render(); },
           () => toast('Sin permiso para leer: revisa las reglas')));
         stop.push(F.onSnapshot(path('meta', 'tags'), s => { state.tags = s.data()?.list || DEFAULT_TAGS; render(); }));
+        stop.push(F.onSnapshot(path('meta', 'projects'), s => { state.projects = s.data()?.list || []; render(); }));
         onReady();
       });
     },
@@ -162,29 +164,38 @@ async function cloudStore() {
       send(batch.commit());
     },
     async shot(id) { return (await F.getDoc(path('shots', id))).data()?.data || ''; },
-    async saveTags(list) { state.tags = list; render(); send(F.setDoc(path('meta', 'tags'), { list })); }
+    async saveTags(list) { state.tags = list; render(); send(F.setDoc(path('meta', 'tags'), { list })); },
+    async saveProjects(list) { state.projects = list; render(); send(F.setDoc(path('meta', 'projects'), { list })); }
   };
 }
 
 /* ---------- galería ---------- */
 const tagName = id => state.tags.find(t => t.id === id)?.name;
 const namesOf = ref => ref.tags.map(tagName).filter(Boolean);
+const projectsOf = ref => (ref.projects || []).map(id => state.projects.find(p => p.id === id)?.name).filter(Boolean);
+const inProject = () => state.project ? state.refs.filter(r => r.projects?.includes(state.project)) : state.refs;
 const norm = s => String(s || '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
 function visible() {
   const words = norm(state.query).split(/\s+/).filter(Boolean);
-  return state.refs.filter(r => {
+  return inProject().filter(r => {
     for (const id of state.active) {
       if (id === 'none' ? namesOf(r).length : !r.tags.includes(id)) return false;
     }
-    const hay = norm([r.title, r.note, r.url, r.source, ...namesOf(r)].join(' '));
+    const hay = norm([r.title, r.note, r.url, r.source, ...namesOf(r), ...projectsOf(r)].join(' '));
     return words.every(w => hay.includes(w));
   });
 }
 
 function render() {
   const valid = new Set(state.tags.map(t => t.id));
-  const loose = state.refs.filter(r => !namesOf(r).length).length;
+  const current = state.projects.find(p => p.id === state.project);
+  if (!current) state.project = null;
+  $('#crumb').hidden = !current;
+  $('#crumb').replaceChildren(...(current ? [h('span', {}, current.name),
+    h('button', { 'aria-label': 'Salir del proyecto', title: 'Ver todo el archivo', onclick: () => openProject(null) }, '×')] : []));
+  const pool = inProject();
+  const loose = pool.filter(r => !namesOf(r).length).length;
   if (!loose) state.active.delete('none');
   [...state.active].forEach(id => id !== 'none' && !valid.has(id) && state.active.delete(id));
   const filter = (id, label, n) => h('button', {
@@ -197,14 +208,15 @@ function render() {
     }
   }, label, h('small', {}, String(n)));
   $('#filters').replaceChildren(
-    filter(null, 'Todo', state.refs.length),
-    ...state.tags.map(t => filter(t.id, t.name, state.refs.filter(r => r.tags.includes(t.id)).length)),
+    filter(null, 'Todo', pool.length),
+    ...state.tags.map(t => filter(t.id, t.name, pool.filter(r => r.tags.includes(t.id)).length)),
     ...(loose ? [filter('none', 'Sin etiquetar', loose)] : []));
 
   const list = visible();
   $('#grid').replaceChildren(...(list.length ? list.map(card) : [h('div', { className: 'empty' },
-    h('h2', {}, state.refs.length ? 'Nada con ese filtro' : 'El archivo está vacío'),
-    h('p', {}, state.refs.length ? 'Quita alguna etiqueta o cambia la búsqueda.'
+    h('h2', {}, pool.length ? 'Nada con ese filtro' : current ? 'Proyecto sin referencias' : 'El archivo está vacío'),
+    h('p', {}, pool.length ? 'Quita alguna etiqueta o cambia la búsqueda.'
+      : current ? 'Crea una con el botón +, o abre una referencia del archivo, pulsa Editar y marca este proyecto.'
       : 'Comparte algo desde el móvil, o pega aquí un enlace o una captura.'))]));
 }
 
@@ -236,7 +248,7 @@ async function openRef(r) {
     showsEmbed(info, r) ? h('iframe', { src: info.embed, height: info.height, allow: 'encrypted-media; fullscreen; picture-in-picture', loading: 'lazy' }) : null,
     shots,
     r.note ? h('p', { style: 'margin:0;white-space:pre-wrap' }, r.note) : null,
-    h('div', { style: 'color:var(--mute)' }, [r.source, ...namesOf(r), new Date(r.created).toLocaleDateString('es-ES')].join(' · ')),
+    h('div', { style: 'color:var(--mute)' }, [r.source, ...namesOf(r), ...projectsOf(r), new Date(r.created).toLocaleDateString('es-ES')].join(' · ')),
     h('div', { className: 'row' },
       r.url ? h('button', { className: 'primary', onclick: () => window.open(r.url, '_blank', 'noopener') }, 'Abrir original') : null,
       h('button', { onclick: () => edit(r) }, 'Editar'),
@@ -285,7 +297,7 @@ async function openWide(r) {
     h('div', { className: 'top' },
       h('div', { className: 'who' },
         h('h2', {}, r.title || r.source),
-        h('div', {}, [r.source, ...namesOf(r), new Date(r.created).toLocaleDateString('es-ES')].join(' · '))),
+        h('div', {}, [r.source, ...namesOf(r), ...projectsOf(r), new Date(r.created).toLocaleDateString('es-ES')].join(' · '))),
       r.url ? h('button', { className: 'primary', onclick: () => window.open(r.url, '_blank', 'noopener') }, 'Abrir original') : null,
       h('button', { onclick: () => edit(r) }, 'Editar'),
       h('button', { className: 'quiet x', 'aria-label': 'Cerrar', title: 'Cerrar (Esc)', onclick: close }, '×')),
@@ -312,8 +324,8 @@ async function openWide(r) {
 
 /* ---------- guardar y editar ---------- */
 function edit(ref, draft = {}) {
-  const d = ref || { id: uid(), created: Date.now(), url: '', title: '', note: '', tags: [], shots: [], cover: '', thumb: '', ...draft };
-  const me = editor = { ref: d, tags: new Set(d.tags), kept: [...d.shots], removed: [], added: [], closeAfter: !!draft.closeAfter };
+  const d = ref || { id: uid(), created: Date.now(), url: '', title: '', note: '', tags: [], shots: [], cover: '', thumb: '', projects: state.project ? [state.project] : [], ...draft };
+  const me = editor = { ref: d, tags: new Set(d.tags), projects: new Set(d.projects), kept: [...d.shots], removed: [], added: [], closeAfter: !!draft.closeAfter };
   const url = h('input', { type: 'url', placeholder: 'Enlace', value: d.url });
   const title = h('input', { placeholder: 'Título (opcional)', value: d.title });
   const note = h('textarea', { rows: 2, placeholder: 'Nota: qué te interesa de esto', value: d.note });
@@ -326,6 +338,26 @@ function edit(ref, draft = {}) {
     type: 'button', 'aria-pressed': String(me.tags.has(t.id)),
     onclick: () => { me.tags.has(t.id) ? me.tags.delete(t.id) : me.tags.add(t.id); drawChips(); }
   }, t.name)));
+
+  const projects = h('div', { className: 'chips' });
+  const fresh = h('input', { placeholder: 'Nombre del proyecto y Enter', hidden: true });
+  const drawProjects = () => projects.replaceChildren(
+    ...state.projects.filter(p => !p.archived || me.projects.has(p.id)).map(p => h('button', {
+      type: 'button', 'aria-pressed': String(me.projects.has(p.id)),
+      onclick: () => { me.projects.has(p.id) ? me.projects.delete(p.id) : me.projects.add(p.id); drawProjects(); }
+    }, p.name)),
+    h('button', { type: 'button', className: 'quiet', onclick: () => { fresh.hidden = false; fresh.focus(); } }, '+ Nuevo'));
+  const createProject = async () => {
+    const name = fresh.value.trim();
+    fresh.value = ''; fresh.hidden = true;
+    if (!name) return;
+    const p = { id: uid(), name };
+    me.projects.add(p.id);
+    await store.saveProjects([...state.projects, p]);
+    drawProjects();
+  };
+  fresh.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); createProject(); } });
+  fresh.addEventListener('blur', createProject);
 
   const figure = (src, drop) => {
     const f = h('figure', {}, h('img', { src, alt: 'Captura' }),
@@ -374,7 +406,7 @@ function edit(ref, draft = {}) {
       let thumb = info.thumb;
       if (!thumb && info.source === 'Vimeo') thumb = (await lookup(link)).thumb || '';
       await store.save({ id: d.id, created: d.created, url: link, title: title.value.trim(), note: note.value.trim(),
-        tags: [...me.tags], shots: ids, cover, thumb, source: info.source }, me.added, me.removed);
+        tags: [...me.tags], projects: [...me.projects], shots: ids, cover, thumb, source: info.source }, me.added, me.removed);
       const closeAfter = me.closeAfter;
       close(); toast('Guardado');
       if (closeAfter) setTimeout(() => window.close(), 900);
@@ -385,9 +417,12 @@ function edit(ref, draft = {}) {
   };
 
   drawChips();
+  drawProjects();
   show(
     h('h2', {}, ref ? 'Editar' : 'Nueva referencia'),
-    url, chips, shots,
+    url, chips,
+    h('div', { className: 'label' }, 'Proyecto (opcional)'), projects, fresh,
+    shots,
     h('button', { type: 'button', className: 'drop', onclick: () => file.click(),
       ondragover: e => e.preventDefault() }, 'Añadir captura (o pegar y arrastrar)'),
     file, title, note,
@@ -423,6 +458,61 @@ function manageTags() {
     h('div', { className: 'row' }, h('button', { className: 'primary', onclick: close }, 'Listo')));
 }
 
+/* ---------- proyectos ---------- */
+const menu = $('#menu');
+function openProject(id) {
+  state.project = id;
+  state.active.clear();
+  if (menu.matches(':popover-open')) menu.hidePopover();
+  render();
+}
+function openMenu() {
+  const item = (label, count, id) => h('button', { 'aria-current': String(state.project === id), onclick: () => openProject(id) },
+    h('span', {}, label), h('small', {}, String(count)));
+  const active = state.projects.filter(p => !p.archived);
+  menu.replaceChildren(
+    item('Todo el archivo', state.refs.length, null),
+    ...active.map(p => item(p.name, state.refs.filter(r => r.projects?.includes(p.id)).length, p.id)),
+    h('hr'),
+    h('button', { onclick: () => { menu.hidePopover(); manageProjects(true); } }, '+ Nuevo proyecto'),
+    state.projects.length ? h('button', { className: 'soft', onclick: () => { menu.hidePopover(); manageProjects(); } }, 'Gestionar proyectos') : null);
+  menu.showPopover();
+  const at = $('#btnProjects').getBoundingClientRect();
+  menu.style.top = at.bottom + 6 + 'px';
+  menu.style.left = Math.max(12, Math.min(at.left, innerWidth - menu.offsetWidth - 12)) + 'px';
+}
+function manageProjects(focusNew) {
+  const commit = async list => { await store.saveProjects(list); manageProjects(); };
+  const change = (id, patch) => commit(state.projects.map(p => p.id === id ? { ...p, ...patch } : p));
+  const fresh = h('input', { placeholder: 'Nuevo proyecto' });
+  const add = async () => {
+    const name = fresh.value.trim();
+    if (!name) return;
+    const p = { id: uid(), name };
+    await store.saveProjects([...state.projects, p]);
+    close(); openProject(p.id);
+  };
+  fresh.addEventListener('keydown', e => e.key === 'Enter' && add());
+  const row = p => h('div', { className: 'tagrow' },
+    h('input', { value: p.name, 'aria-label': 'Nombre del proyecto', onchange: e => {
+      const name = e.target.value.trim();
+      if (name) change(p.id, { name });
+    } }),
+    h('button', { onclick: () => { if (state.project === p.id) state.project = null; change(p.id, { archived: !p.archived }); } }, p.archived ? 'Recuperar' : 'Archivar'),
+    h('button', { className: 'danger', onclick: () => {
+      if (confirm(`¿Eliminar el proyecto "${p.name}"? Las referencias se conservan.`)) commit(state.projects.filter(x => x.id !== p.id));
+    } }, 'Borrar'));
+  const old = state.projects.filter(p => p.archived);
+  show(
+    h('h2', {}, 'Proyectos'),
+    h('div', { className: 'tagrow' }, fresh, h('button', { onclick: add }, 'Crear')),
+    ...state.projects.filter(p => !p.archived).map(row),
+    old.length ? h('div', { className: 'label' }, 'Archivados') : null,
+    ...old.map(row),
+    h('div', { className: 'row' }, h('button', { className: 'primary', onclick: close }, 'Listo')));
+  if (focusNew) fresh.focus();
+}
+
 /* ---------- entradas: botón, pegar, arrastrar, compartir, extensión ---------- */
 const canSave = () => !store.ready || store.ready() || (toast('Entra con Google primero'), false);
 function incoming(url, files) {
@@ -432,6 +522,10 @@ function incoming(url, files) {
   if (files.length) me.addImages(files);
 }
 $('#btnAdd').onclick = () => canSave() && edit(null);
+$('#btnProjects').onclick = e => {
+  e.preventDefault();
+  if (menu.matches(':popover-open')) menu.hidePopover(); else if (canSave()) openMenu();
+};
 $('#btnTags').onclick = () => canSave() && manageTags();
 $('#search').oninput = e => { state.query = e.target.value; render(); };
 
