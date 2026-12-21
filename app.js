@@ -38,6 +38,8 @@ function cleanUrl(raw) {
     return u.href;
   } catch { return ''; }
 }
+// El reproductor de Instagram añade perfil, "me gusta" y a veces sale en blanco: con capturas propias, sobra.
+const showsEmbed = (info, r) => info.embed && !(info.source === 'Instagram' && r.shots.length);
 function analyse(url) {
   const out = { source: '', thumb: '', embed: '', height: 0 };
   if (!url) return { ...out, source: 'Captura' };
@@ -231,7 +233,7 @@ async function openRef(r) {
   const shots = h('div', { className: 'shots big' });
   show(
     h('h2', {}, r.title || r.source),
-    info.embed ? h('iframe', { src: info.embed, height: info.height, allow: 'encrypted-media; fullscreen; picture-in-picture', loading: 'lazy' }) : null,
+    showsEmbed(info, r) ? h('iframe', { src: info.embed, height: info.height, allow: 'encrypted-media; fullscreen; picture-in-picture', loading: 'lazy' }) : null,
     shots,
     r.note ? h('p', { style: 'margin:0;white-space:pre-wrap' }, r.note) : null,
     h('div', { style: 'color:var(--mute)' }, [r.source, ...namesOf(r), new Date(r.created).toLocaleDateString('es-ES')].join(' · ')),
@@ -292,7 +294,7 @@ async function openWide(r) {
     stage, strip);
   sheet.className = 'wide';
   strip.hidden = true;
-  if (info.embed) add('Original', embedView);
+  if (showsEmbed(info, r)) add('Original', embedView);
   for (const [i, id] of r.shots.entries()) {
     const data = await store.shot(id);
     if (!stage.isConnected) return;
