@@ -327,7 +327,7 @@ function edit(ref, draft = {}) {
 
   drawChips();
   show(
-    h('h2', {}, ref ? 'Editar' : 'Guardar'),
+    h('h2', {}, ref ? 'Editar' : 'Nueva referencia'),
     url, chips, shots,
     h('button', { type: 'button', className: 'drop', onclick: () => file.click(),
       ondragover: e => e.preventDefault() }, 'Añadir captura (o pegar y arrastrar)'),
