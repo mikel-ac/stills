@@ -1,0 +1,440 @@
+import { firebaseConfig } from './config.js';
+
+const DEFAULT_TAGS = ['Montaje','Textura','Color','Música','Sonido','Grafismo','Motion graphics','Experimental','Corporativo']
+  .map((name, i) => ({ id: 't' + i, name }));
+const state = { refs: [], tags: DEFAULT_TAGS, active: new Set(), query: '' };
+let store, editor = null;
+
+const $ = s => document.querySelector(s);
+const sheet = $('#sheet');
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  el.append(...kids.flat().filter(x => x !== null && x !== undefined && x !== false));
+  return el;
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2400);
+}
+
+/* ---------- enlaces ---------- */
+const findUrl = text => (String(text || '').match(/https?:\/\/[^\s<>"']+/) || [''])[0];
+function cleanUrl(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  try {
+    const u = new URL(s);
+    ['igsh','igshid','utm_source','utm_medium','utm_campaign','si','feature','ref_src'].forEach(p => u.searchParams.delete(p));
+    if (/(^|\.)(x|twitter)\.com$/.test(u.hostname)) { u.searchParams.delete('s'); u.searchParams.delete('t'); }
+    return u.href;
+  } catch { return ''; }
+}
+function analyse(url) {
+  const out = { source: '', thumb: '', embed: '', height: 0 };
+  if (!url) return { ...out, source: 'Captura' };
+  const u = new URL(url), host = u.hostname.replace(/^(www|m)\./, '');
+  let m;
+  out.source = host;
+  if (/youtube\.com$|youtu\.be$/.test(host)) {
+    out.source = 'YouTube';
+    const id = host === 'youtu.be' ? u.pathname.slice(1) : u.searchParams.get('v') || (u.pathname.match(/\/(shorts|embed|live)\/([\w-]+)/) || [])[2];
+    if (id && /^[\w-]{6,}$/.test(id)) {
+      out.thumb = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+      out.embed = `https://www.youtube-nocookie.com/embed/${id}`; out.height = 320;
+    }
+  } else if (host.endsWith('vimeo.com')) {
+    out.source = 'Vimeo';
+    if ((m = u.pathname.match(/^\/(\d+)/))) { out.embed = `https://player.vimeo.com/video/${m[1]}`; out.height = 320; }
+  } else if (host === 'instagram.com') {
+    out.source = 'Instagram';
+    if ((m = u.pathname.match(/\/(p|reel|tv)\/([\w-]+)/))) { out.embed = `https://www.instagram.com/${m[1]}/${m[2]}/embed/`; out.height = 620; }
+  } else if (host === 'x.com' || host === 'twitter.com') {
+    out.source = 'X';
+    if ((m = u.pathname.match(/\/status\/(\d+)/))) { out.embed = `https://platform.twitter.com/embed/Tweet.html?id=${m[1]}`; out.height = 520; }
+  }
+  return out;
+}
+async function lookup(url) {
+  const { source } = analyse(url);
+  const api = source === 'YouTube' ? 'https://www.youtube.com/oembed?format=json&url='
+            : source === 'Vimeo' ? 'https://vimeo.com/api/oembed.json?url=' : null;
+  if (!api) return {};
+  try {
+    const r = await fetch(api + encodeURIComponent(url));
+    if (!r.ok) return {};
+    const d = await r.json();
+    return { title: d.title || '', thumb: d.thumbnail_url || '' };
+  } catch { return {}; }
+}
+
+/* ---------- imágenes ---------- */
+async function shrink(blob, max, limit) {
+  const bmp = await createImageBitmap(blob);
+  let size = max, q = .82, out;
+  do {
+    const k = Math.min(1, size / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    out = c.toDataURL('image/jpeg', q);
+    size *= .85; q = Math.max(.6, q - .05);
+  } while (out.length > limit && size > 200);
+  return out;
+}
+
+/* ---------- almacenamiento ---------- */
+function localStore() {
+  const read = (k, d) => JSON.parse(localStorage.getItem(k) || 'null') ?? d;
+  const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  const emit = () => { state.refs = read('stills.refs', []); state.tags = read('stills.tags', DEFAULT_TAGS); render(); };
+  return {
+    start() {
+      $('#banner').hidden = false;
+      $('#banner').textContent = 'Modo prueba: lo que guardes se queda solo en este navegador hasta conectar Firebase.';
+      emit();
+    },
+    async save(ref, added, removed) {
+      removed.forEach(id => localStorage.removeItem('stills.shot.' + id));
+      added.forEach(s => write('stills.shot.' + s.id, s.data));
+      write('stills.refs', [ref, ...read('stills.refs', []).filter(r => r.id !== ref.id)]); emit();
+    },
+    async remove(ref) {
+      ref.shots.forEach(id => localStorage.removeItem('stills.shot.' + id));
+      write('stills.refs', read('stills.refs', []).filter(r => r.id !== ref.id)); emit();
+    },
+    async shot(id) { return read('stills.shot.' + id, ''); },
+    async saveTags(tags) { write('stills.tags', tags); emit(); }
+  };
+}
+
+async function cloudStore() {
+  const base = 'https://www.gstatic.com/firebasejs/11.0.2/';
+  const [{ initializeApp }, A, F] = await Promise.all(
+    ['firebase-app.js','firebase-auth.js','firebase-firestore.js'].map(f => import(base + f)));
+  const app = initializeApp(firebaseConfig);
+  const auth = A.getAuth(app);
+  const db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) });
+  let user = null, stop = [];
+  const path = (...p) => F.doc(db, 'users', user.uid, ...p);
+  const send = promise => { promise.catch(e => { console.error(e); toast('No se ha podido sincronizar'); }); };
+  const login = () => A.signInWithPopup(auth, new A.GoogleAuthProvider()).catch(() => toast('No se ha podido iniciar sesión'));
+
+  return {
+    start(onReady) {
+      A.onAuthStateChanged(auth, u => {
+        user = u; stop.forEach(f => f()); stop = [];
+        const b = $('#banner');
+        b.hidden = !!u;
+        if (!u) {
+          b.replaceChildren(h('button', { className: 'primary', onclick: login }, 'Entrar con Google'));
+          state.refs = []; render(); return;
+        }
+        stop.push(F.onSnapshot(F.query(F.collection(db, 'users', u.uid, 'refs'), F.orderBy('created', 'desc')),
+          s => { state.refs = s.docs.map(d => d.data()); render(); },
+          () => toast('Sin permiso para leer: revisa las reglas')));
+        stop.push(F.onSnapshot(path('meta', 'tags'), s => { state.tags = s.data()?.list || DEFAULT_TAGS; render(); }));
+        onReady();
+      });
+    },
+    ready: () => !!user,
+    async save(ref, added, removed) {
+      const batch = F.writeBatch(db);
+      batch.set(path('refs', ref.id), ref);
+      added.forEach(s => batch.set(path('shots', s.id), { data: s.data }));
+      removed.forEach(id => batch.delete(path('shots', id)));
+      send(batch.commit());
+    },
+    async remove(ref) {
+      const batch = F.writeBatch(db);
+      batch.delete(path('refs', ref.id));
+      ref.shots.forEach(id => batch.delete(path('shots', id)));
+      send(batch.commit());
+    },
+    async shot(id) { return (await F.getDoc(path('shots', id))).data()?.data || ''; },
+    async saveTags(list) { state.tags = list; render(); send(F.setDoc(path('meta', 'tags'), { list })); }
+  };
+}
+
+/* ---------- galería ---------- */
+const tagName = id => state.tags.find(t => t.id === id)?.name;
+const namesOf = ref => ref.tags.map(tagName).filter(Boolean);
+const norm = s => String(s || '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+
+function visible() {
+  const words = norm(state.query).split(/\s+/).filter(Boolean);
+  return state.refs.filter(r => {
+    for (const id of state.active) {
+      if (id === 'none' ? namesOf(r).length : !r.tags.includes(id)) return false;
+    }
+    const hay = norm([r.title, r.note, r.url, r.source, ...namesOf(r)].join(' '));
+    return words.every(w => hay.includes(w));
+  });
+}
+
+function render() {
+  const valid = new Set(state.tags.map(t => t.id));
+  const loose = state.refs.filter(r => !namesOf(r).length).length;
+  if (!loose) state.active.delete('none');
+  [...state.active].forEach(id => id !== 'none' && !valid.has(id) && state.active.delete(id));
+  const filter = (id, label, n) => h('button', {
+    'aria-pressed': String(id ? state.active.has(id) : !state.active.size),
+    onclick: () => {
+      if (!id) state.active.clear();
+      else if (id === 'none') state.active = new Set(state.active.has('none') ? [] : ['none']);
+      else { state.active.delete('none'); state.active.has(id) ? state.active.delete(id) : state.active.add(id); }
+      render();
+    }
+  }, label, h('small', {}, String(n)));
+  $('#filters').replaceChildren(
+    filter(null, 'Todo', state.refs.length),
+    ...state.tags.map(t => filter(t.id, t.name, state.refs.filter(r => r.tags.includes(t.id)).length)),
+    ...(loose ? [filter('none', 'Sin etiquetar', loose)] : []));
+
+  const list = visible();
+  $('#grid').replaceChildren(...(list.length ? list.map(card) : [h('div', { className: 'empty' },
+    h('h2', {}, state.refs.length ? 'Nada con ese filtro' : 'El archivo está vacío'),
+    h('p', {}, state.refs.length ? 'Quita alguna etiqueta o cambia la búsqueda.'
+      : 'Comparte algo desde el móvil, o pega aquí un enlace o una captura.'))]));
+}
+
+function card(r) {
+  const img = r.cover || r.thumb;
+  const label = r.title || r.note || r.source;
+  return h('button', { className: 'item', onclick: () => openRef(r) },
+    img ? h('img', { src: img, alt: '', loading: 'lazy' }) : h('div', { className: 'blank' }, label),
+    img ? h('b', {}, label) : null,
+    h('em', {}, [r.source, ...namesOf(r)].join(' · ')));
+}
+
+/* ---------- ficha ---------- */
+function show(...content) {
+  sheet.replaceChildren(h('div', { className: 'pad' }, ...content));
+  if (!sheet.open) sheet.showModal();
+}
+function close() { sheet.close(); }
+sheet.addEventListener('close', () => { editor = null; sheet.replaceChildren(); });
+sheet.addEventListener('click', e => { if (e.target === sheet && !editor) close(); });
+
+async function openRef(r) {
+  const info = analyse(r.url);
+  const shots = h('div', { className: 'shots big' });
+  show(
+    h('h2', {}, r.title || r.source),
+    info.embed ? h('iframe', { src: info.embed, height: info.height, allow: 'encrypted-media; fullscreen; picture-in-picture', loading: 'lazy' }) : null,
+    shots,
+    r.note ? h('p', { style: 'margin:0;white-space:pre-wrap' }, r.note) : null,
+    h('div', { style: 'color:var(--mute)' }, [r.source, ...namesOf(r), new Date(r.created).toLocaleDateString('es-ES')].join(' · ')),
+    h('div', { className: 'row' },
+      r.url ? h('button', { className: 'primary', onclick: () => window.open(r.url, '_blank', 'noopener') }, 'Abrir original') : null,
+      h('button', { onclick: () => copyCard(r) }, 'Copiar ficha'),
+      h('button', { onclick: () => edit(r) }, 'Editar'),
+      h('button', { className: 'quiet end', onclick: close }, 'Cerrar')));
+  for (const [i, id] of r.shots.entries()) {
+    const data = await store.shot(id);
+    if (data) shots.append(h('figure', {}, h('img', { src: data, alt: 'Captura ' + (i + 1), title: 'Clic para descargar',
+      onclick: () => h('a', { href: data, download: `stills-${r.id}-${i + 1}.jpg` }).click() })));
+  }
+}
+
+async function copyCard(r) {
+  const text = ['Referencia de Stills', r.title, r.url, 'Etiquetas: ' + namesOf(r).join(', '), r.note && 'Nota: ' + r.note]
+    .filter(Boolean).join('\n');
+  try { await navigator.clipboard.writeText(text); toast('Ficha copiada'); } catch { toast('No se ha podido copiar'); }
+}
+
+/* ---------- guardar y editar ---------- */
+function edit(ref, draft = {}) {
+  const d = ref || { id: uid(), created: Date.now(), url: '', title: '', note: '', tags: [], shots: [], cover: '', thumb: '', ...draft };
+  const me = editor = { ref: d, tags: new Set(d.tags), kept: [...d.shots], removed: [], added: [], closeAfter: !!draft.closeAfter };
+  const url = h('input', { type: 'url', placeholder: 'Enlace', value: d.url });
+  const title = h('input', { placeholder: 'Título (opcional)', value: d.title });
+  const note = h('textarea', { rows: 2, placeholder: 'Nota: qué te interesa de esto', value: d.note });
+  const chips = h('div', { className: 'chips' });
+  const shots = h('div', { className: 'shots' });
+  const file = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true,
+    onchange: () => { me.addImages([...file.files]); file.value = ''; } });
+
+  const drawChips = () => chips.replaceChildren(...state.tags.map(t => h('button', {
+    type: 'button', 'aria-pressed': String(me.tags.has(t.id)),
+    onclick: () => { me.tags.has(t.id) ? me.tags.delete(t.id) : me.tags.add(t.id); drawChips(); }
+  }, t.name)));
+
+  const figure = (src, drop) => {
+    const f = h('figure', {}, h('img', { src, alt: 'Captura' }),
+      h('button', { type: 'button', 'aria-label': 'Quitar captura', onclick: () => { drop(); f.remove(); } }, '×'));
+    shots.append(f);
+  };
+  me.kept.forEach(async id => {
+    const data = await store.shot(id);
+    figure(data, () => { me.kept = me.kept.filter(x => x !== id); me.removed.push(id); });
+  });
+
+  me.addImages = async blobs => {
+    for (const b of blobs.filter(b => b.type.startsWith('image/'))) {
+      try {
+        const shot = { id: uid(), data: await shrink(b, 1600, 450000) };
+        me.added.push(shot);
+        figure(shot.data, () => { me.added = me.added.filter(x => x !== shot); });
+      } catch { toast('No he podido leer esa imagen'); }
+    }
+  };
+  me.setUrl = async value => {
+    url.value = cleanUrl(value);
+    if (url.value && !title.value) {
+      const found = await lookup(url.value);
+      if (found.title && !title.value) title.value = found.title;
+    }
+  };
+  url.addEventListener('change', () => me.setUrl(url.value));
+
+  me.save = async () => {
+    if (me.saving) return;
+    const link = cleanUrl(url.value);
+    if (!link && !me.kept.length && !me.added.length) return toast('Añade un enlace o una captura');
+    me.saving = true;
+    try {
+      const ids = [...me.kept, ...me.added.map(s => s.id)];
+      let cover = '';
+      if (ids.length) {
+        if (ids[0] === d.shots[0] && d.cover) cover = d.cover;
+        else {
+          const data = me.added.find(s => s.id === ids[0])?.data || await store.shot(ids[0]);
+          cover = await shrink(await (await fetch(data)).blob(), 560, 60000);
+        }
+      }
+      const info = analyse(link);
+      let thumb = info.thumb;
+      if (!thumb && info.source === 'Vimeo') thumb = (await lookup(link)).thumb || '';
+      await store.save({ id: d.id, created: d.created, url: link, title: title.value.trim(), note: note.value.trim(),
+        tags: [...me.tags], shots: ids, cover, thumb, source: info.source }, me.added, me.removed);
+      const closeAfter = me.closeAfter;
+      close(); toast('Guardado');
+      if (closeAfter) setTimeout(() => window.close(), 900);
+    } catch (e) {
+      console.error(e); me.saving = false;
+      toast(e.name === 'QuotaExceededError' ? 'El modo prueba está lleno' : 'No se ha podido guardar');
+    }
+  };
+
+  drawChips();
+  show(
+    h('h2', {}, ref ? 'Editar' : 'Guardar'),
+    url, chips, shots,
+    h('button', { type: 'button', className: 'drop', onclick: () => file.click(),
+      ondragover: e => e.preventDefault() }, 'Añadir captura (o pegar y arrastrar)'),
+    file, title, note,
+    h('div', { className: 'row' },
+      h('button', { className: 'primary', onclick: () => me.save() }, 'Guardar'),
+      h('button', { className: 'quiet', onclick: close }, 'Cancelar'),
+      ref ? h('button', { className: 'danger end', onclick: async () => {
+        if (confirm('¿Borrar esta referencia y sus capturas?')) { await store.remove(ref); close(); }
+      } }, 'Borrar') : null));
+  if (d.url) me.setUrl(d.url);
+  return me;
+}
+
+function manageTags() {
+  const commit = async list => { await store.saveTags(list); manageTags(); };
+  const move = (i, step) => { const l = [...state.tags]; [l[i], l[i + step]] = [l[i + step], l[i]]; commit(l); };
+  const fresh = h('input', { placeholder: 'Nueva etiqueta' });
+  const add = () => { const name = fresh.value.trim(); if (name) commit([...state.tags, { id: uid(), name }]); };
+  fresh.addEventListener('keydown', e => e.key === 'Enter' && add());
+  show(
+    h('h2', {}, 'Etiquetas'),
+    ...state.tags.map((t, i) => h('div', { className: 'tagrow' },
+      h('input', { value: t.name, 'aria-label': 'Nombre de la etiqueta', onchange: e => {
+        const name = e.target.value.trim();
+        if (name) commit(state.tags.map(x => x.id === t.id ? { ...x, name } : x));
+      } }),
+      h('button', { disabled: i === 0, 'aria-label': 'Subir', onclick: () => move(i, -1) }, '↑'),
+      h('button', { disabled: i === state.tags.length - 1, 'aria-label': 'Bajar', onclick: () => move(i, 1) }, '↓'),
+      h('button', { className: 'danger', onclick: () => {
+        if (confirm(`¿Eliminar "${t.name}"? Las referencias se conservan.`)) commit(state.tags.filter(x => x.id !== t.id));
+      } }, 'Borrar'))),
+    h('div', { className: 'tagrow' }, fresh, h('button', { onclick: add }, 'Añadir')),
+    h('div', { className: 'row' }, h('button', { className: 'primary', onclick: close }, 'Listo')));
+}
+
+/* ---------- entradas: botón, pegar, arrastrar, compartir, extensión ---------- */
+const canSave = () => !store.ready || store.ready() || (toast('Entra con Google primero'), false);
+function incoming(url, files) {
+  if (!canSave()) return;
+  const me = editor || edit(null);
+  if (url) me.setUrl(url);
+  if (files.length) me.addImages(files);
+}
+$('#btnAdd').onclick = () => canSave() && edit(null);
+$('#btnTags').onclick = () => canSave() && manageTags();
+$('#search').oninput = e => { state.query = e.target.value; render(); };
+
+document.addEventListener('paste', e => {
+  const files = [...e.clipboardData.files];
+  const inField = e.target.matches('input,textarea');
+  const link = inField ? '' : findUrl(e.clipboardData.getData('text'));
+  if (files.length || link) { e.preventDefault(); incoming(link, files); }
+});
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  const files = [...e.dataTransfer.files];
+  const link = findUrl(e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text'));
+  if (files.length || link) incoming(files.length ? '' : link, files);
+});
+
+let pendingCapture = null;
+window.addEventListener('message', async e => {
+  if (e.source !== window || e.origin !== location.origin || e.data?.type !== 'stills-capture') return;
+  if (document.documentElement.dataset.capture) return;
+  if (!editor?.closeAfter) { pendingCapture = e.data.image; return; }
+  document.documentElement.dataset.capture = 'ok';
+  editor.addImages([await (await fetch(e.data.image)).blob()]);
+});
+
+let handled = false;
+async function handleArrival() {
+  if (handled) return;
+  handled = true;
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.has('add')) {
+    const me = edit(null, { url: cleanUrl(hash.get('url')), title: hash.get('title') || '', closeAfter: true });
+    history.replaceState(null, '', location.pathname);
+    if (pendingCapture) { document.documentElement.dataset.capture = 'ok'; me.addImages([await (await fetch(pendingCapture)).blob()]); }
+    return;
+  }
+  if (!new URLSearchParams(location.search).has('share')) return;
+  const cache = await caches.open('stills-share');
+  const meta = await cache.match('share-meta');
+  if (!meta) return;
+  const s = await meta.json();
+  const link = findUrl(s.url) || findUrl(s.text) || findUrl(s.title);
+  const files = [];
+  for (let i = 0; i < s.files; i++) {
+    const res = await cache.match('share-file-' + i);
+    if (res) files.push(await res.blob());
+  }
+  const me = edit(null, { url: cleanUrl(link), title: s.title && !findUrl(s.title) ? s.title : '' });
+  me.addImages(files);
+  history.replaceState(null, '', location.pathname);
+  await caches.delete('stills-share');
+}
+
+(async () => {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  render();
+  try {
+    store = firebaseConfig ? await cloudStore() : localStore();
+  } catch (e) {
+    console.error(e); toast('Sin conexión con Firebase'); return;
+  }
+  store.start(handleArrival);
+  if (!firebaseConfig) handleArrival();
+})();
