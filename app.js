@@ -217,6 +217,7 @@ function card(r) {
 
 /* ---------- ficha ---------- */
 function show(...content) {
+  sheet.className = '';
   sheet.replaceChildren(h('div', { className: 'pad' }, ...content));
   if (!sheet.open) sheet.showModal();
 }
@@ -225,6 +226,7 @@ sheet.addEventListener('close', () => { editor = null; sheet.replaceChildren(); 
 sheet.addEventListener('click', e => { if (e.target === sheet && !editor) close(); });
 
 async function openRef(r) {
+  if (matchMedia('(min-width: 800px)').matches) return openWide(r);
   const info = analyse(r.url);
   const shots = h('div', { className: 'shots big' });
   show(
@@ -235,7 +237,6 @@ async function openRef(r) {
     h('div', { style: 'color:var(--mute)' }, [r.source, ...namesOf(r), new Date(r.created).toLocaleDateString('es-ES')].join(' · ')),
     h('div', { className: 'row' },
       r.url ? h('button', { className: 'primary', onclick: () => window.open(r.url, '_blank', 'noopener') }, 'Abrir original') : null,
-      h('button', { onclick: () => copyCard(r) }, 'Copiar ficha'),
       h('button', { onclick: () => edit(r) }, 'Editar'),
       h('button', { className: 'quiet end', onclick: close }, 'Cerrar')));
   for (const [i, id] of r.shots.entries()) {
@@ -245,10 +246,60 @@ async function openRef(r) {
   }
 }
 
-async function copyCard(r) {
-  const text = ['Referencia de Stills', r.title, r.url, 'Etiquetas: ' + namesOf(r).join(', '), r.note && 'Nota: ' + r.note]
-    .filter(Boolean).join('\n');
-  try { await navigator.clipboard.writeText(text); toast('Ficha copiada'); } catch { toast('No se ha podido copiar'); }
+/* Ficha en pantalla grande: acciones arriba y el material ocupando todo el espacio, sin scroll. */
+async function openWide(r) {
+  const info = analyse(r.url);
+  const stage = h('div', { className: 'stage' });
+  const strip = h('div', { className: 'strip' });
+  let watcher;
+
+  const embedView = () => {
+    const frame = h('iframe', { src: info.embed, allow: 'encrypted-media; fullscreen; picture-in-picture' });
+    if (info.source === 'YouTube' || info.source === 'Vimeo') return frame;
+    // Instagram y X tienen tamaño propio: se reducen hasta que caben enteros.
+    const w = info.source === 'X' ? 550 : 420, hgt = info.source === 'X' ? 620 : 700;
+    Object.assign(frame.style, { width: w + 'px', height: hgt + 'px', left: '50%', top: '50%' });
+    watcher = new ResizeObserver(() => {
+      const k = Math.min(1, stage.clientWidth / w, stage.clientHeight / hgt);
+      frame.style.transform = `translate(-50%,-50%) scale(${k})`;
+    });
+    watcher.observe(stage);
+    frame.className = 'fixed';
+    return frame;
+  };
+  const pick = (button, view) => {
+    watcher?.disconnect();
+    stage.replaceChildren(view());
+    [...strip.children].forEach(b => b.setAttribute('aria-pressed', String(b === button)));
+  };
+  const add = (label, view, src) => {
+    const b = h('button', { 'aria-label': label, onclick: () => pick(b, view) },
+      src ? h('img', { src, alt: '' }) : info.source);
+    strip.append(b);
+    strip.hidden = strip.children.length < 2;
+    if (strip.children.length === 1) pick(b, view);
+  };
+
+  show(
+    h('div', { className: 'top' },
+      h('div', { className: 'who' },
+        h('h2', {}, r.title || r.source),
+        h('div', {}, [r.source, ...namesOf(r), new Date(r.created).toLocaleDateString('es-ES')].join(' · '))),
+      r.url ? h('button', { className: 'primary', onclick: () => window.open(r.url, '_blank', 'noopener') }, 'Abrir original') : null,
+      h('button', { onclick: () => edit(r) }, 'Editar'),
+      h('button', { className: 'quiet x', 'aria-label': 'Cerrar', title: 'Cerrar (Esc)', onclick: close }, '×')),
+    r.note ? h('p', { className: 'note' }, r.note) : null,
+    stage, strip);
+  sheet.className = 'wide';
+  strip.hidden = true;
+  if (info.embed) add('Original', embedView);
+  for (const [i, id] of r.shots.entries()) {
+    const data = await store.shot(id);
+    if (!stage.isConnected) return;
+    if (data) add('Captura ' + (i + 1), () => h('img', { src: data, alt: 'Captura ' + (i + 1), title: 'Clic para descargar',
+      onclick: () => h('a', { href: data, download: `stills-${r.id}-${i + 1}.jpg` }).click() }), data);
+  }
+  if (!strip.children.length) stage.replaceChildren(h('p', {}, 'Sin vista previa. Usa "Abrir original".'));
 }
 
 /* ---------- guardar y editar ---------- */

@@ -1,4 +1,4 @@
-:root{--bg:#f3f1ec;--card:#e6e3db;--ink:#171715;--mute:#6d6a63;--line:#d3cfc5;--accent:#2638d9;--on:#fff;
+:root{color-scheme:light dark;--bg:#f3f1ec;--card:#e6e3db;--ink:#171715;--mute:#6d6a63;--line:#d3cfc5;--accent:#2638d9;--on:#fff;
   --display:'Bricolage Grotesque','Helvetica Neue',sans-serif;--body:'Instrument Sans',system-ui,sans-serif}
 @media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#222220;--ink:#eeebe4;--mute:#98948b;--line:#34332f;--accent:#8793ff;--on:#10101c}}
 *{box-sizing:border-box}
@@ -9,6 +9,13 @@ button{cursor:pointer;border:1px solid var(--line);background:none;padding:9px 1
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
 button.quiet{border-color:transparent;color:var(--mute)}
 button.danger{border-color:transparent;color:#c2371f}
+/* Barra de scroll fina, sin carril */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mute) 55%,transparent) content-box;border:3px solid transparent;border-radius:10px;min-height:40px}
+::-webkit-scrollbar-thumb:hover{background-color:var(--mute)}
+dialog::-webkit-scrollbar-track{margin:6px 0}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--mute) transparent}}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 input,textarea{width:100%;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0}
 input:focus,textarea:focus{outline:0;border-bottom-color:var(--ink)}
@@ -44,6 +51,22 @@ dialog::backdrop{background:rgba(10,10,9,.6)}
 .shots figure button{position:absolute;top:4px;right:4px;background:var(--bg);padding:0 8px}
 .drop{border:1px dashed var(--line);padding:14px;text-align:center;color:var(--mute);border-radius:3px}
 iframe{width:100%;border:0;background:var(--card)}
+dialog.wide{width:min(1200px,94vw);height:min(820px,90dvh);max-height:90dvh;overflow:hidden}
+dialog.wide .pad{height:100%;padding:18px 22px 20px;gap:14px}
+.top{display:flex;align-items:center;gap:8px}
+.top .who{margin-right:auto;min-width:0;color:var(--mute);font-size:13px}
+.top h2{color:var(--ink);font-size:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top button{white-space:nowrap}
+.top .x{font-size:28px;line-height:1;padding:2px 8px 6px}
+.note{margin:0;max-height:4.4em;overflow:auto;white-space:pre-wrap;flex:none}
+.stage{flex:1;min-height:0;position:relative;overflow:hidden;background:var(--card);display:flex;align-items:center;justify-content:center}
+.stage>img,.stage>iframe:not(.fixed){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.stage>img{cursor:zoom-in}
+.stage>iframe.fixed{position:absolute;transform-origin:center}
+.strip{display:flex;gap:8px;overflow-x:auto;flex:none}
+.strip button{flex:none;height:60px;width:100px;padding:0;border:2px solid transparent;background:var(--card);overflow:hidden}
+.strip button[aria-pressed=true]{border-color:var(--accent)}
+.strip img{display:block;width:100%;height:100%;object-fit:cover}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row .end{margin-left:auto}
 .tagrow{display:flex;gap:6px;align-items:center}
