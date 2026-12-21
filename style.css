@@ -51,21 +51,25 @@ dialog::backdrop{background:rgba(10,10,9,.6)}
 .shots figure button{position:absolute;top:4px;right:4px;background:var(--bg);padding:0 8px}
 .drop{border:1px dashed var(--line);padding:14px;text-align:center;color:var(--mute);border-radius:3px}
 iframe{width:100%;border:0;background:var(--card)}
-dialog.wide{width:min(1200px,94vw);height:min(820px,90dvh);max-height:90dvh;overflow:hidden}
-dialog.wide .pad{height:100%;padding:18px 22px 20px;gap:14px}
-.top{display:flex;align-items:center;gap:8px}
+dialog.wide{width:100%;max-width:100%;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;overflow:hidden}
+dialog.wide .pad{height:100%;padding:20px 28px;gap:18px}
+.top{display:flex;align-items:flex-start;gap:8px}
 .top .who{margin-right:auto;min-width:0;color:var(--mute);font-size:13px}
 .top h2{color:var(--ink);font-size:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .top button{white-space:nowrap}
 .top .x{font-size:28px;line-height:1;padding:2px 8px 6px}
-.note{margin:0;max-height:4.4em;overflow:auto;white-space:pre-wrap;flex:none}
-.stage{flex:1;min-height:0;position:relative;overflow:hidden;background:var(--card);display:flex;align-items:center;justify-content:center}
-.stage>img,.stage>iframe:not(.fixed){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-.stage>img{cursor:zoom-in}
-.stage>iframe.fixed{position:absolute;transform-origin:center}
-.strip{display:flex;gap:8px;overflow-x:auto;flex:none}
-.strip button{flex:none;height:60px;width:100px;padding:0;border:2px solid transparent;background:var(--card);overflow:hidden}
-.strip button[aria-pressed=true]{border-color:var(--accent)}
+.note{margin:4px 0 0;max-height:3em;overflow:auto;white-space:pre-wrap;color:var(--ink);font-size:15px}
+.stage{flex:1;min-height:0;position:relative}
+.stage>*{position:absolute;inset:0;margin:auto}
+.stage>img{max-width:100%;max-height:100%}
+.stage>iframe{border:0;background:none}
+.stage>iframe[src*="instagram"],.stage>iframe[src*="twitter"]{inset:auto;left:50%;top:50%;translate:-50% -50%}
+.stage>.none{height:1.5em;text-align:center;color:var(--mute)}
+.strip{display:flex;gap:8px;overflow-x:auto;flex:none;justify-content:safe center}
+.strip button{flex:none;height:52px;width:78px;padding:0;border:0;border-radius:2px;background:var(--card);overflow:hidden;opacity:.45;font-size:12px}
+.strip button:hover{opacity:.8}
+.strip button[aria-pressed=true]{opacity:1;box-shadow:inset 0 -3px var(--accent)}
+.strip button[aria-pressed=true] img{height:calc(100% - 3px)}
 .strip img{display:block;width:100%;height:100%;object-fit:cover}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row .end{margin-left:auto}

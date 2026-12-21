@@ -257,16 +257,15 @@ async function openWide(r) {
 
   const embedView = () => {
     const frame = h('iframe', { src: info.embed, allow: 'encrypted-media; fullscreen; picture-in-picture' });
-    if (info.source === 'YouTube' || info.source === 'Vimeo') return frame;
-    // Instagram y X tienen tamaño propio: se reducen hasta que caben enteros.
-    const w = info.source === 'X' ? 550 : 420, hgt = info.source === 'X' ? 620 : 700;
-    Object.assign(frame.style, { width: w + 'px', height: hgt + 'px', left: '50%', top: '50%' });
+    const video = info.source === 'YouTube' || info.source === 'Vimeo';
+    // El reproductor toma la forma del vídeo, sin bandas alrededor.
+    const [w, hgt] = video ? (r.url.includes('/shorts/') ? [9, 16] : [16, 9]) : info.source === 'X' ? [550, 620] : [420, 700];
     watcher = new ResizeObserver(() => {
-      const k = Math.min(1, stage.clientWidth / w, stage.clientHeight / hgt);
-      frame.style.transform = `translate(-50%,-50%) scale(${k})`;
+      const k = Math.min(stage.clientWidth / w, stage.clientHeight / hgt);
+      if (video) Object.assign(frame.style, { width: w * k + 'px', height: hgt * k + 'px' });
+      else Object.assign(frame.style, { width: w + 'px', height: hgt + 'px', transform: `scale(${Math.min(1, k)})` });
     });
     watcher.observe(stage);
-    frame.className = 'fixed';
     return frame;
   };
   const pick = (button, view) => {
@@ -276,7 +275,7 @@ async function openWide(r) {
   };
   const add = (label, view, src) => {
     const b = h('button', { 'aria-label': label, onclick: () => pick(b, view) },
-      src ? h('img', { src, alt: '' }) : info.source);
+      src ? h('img', { src, alt: '' }) : 'Vídeo');
     strip.append(b);
     strip.hidden = strip.children.length < 2;
     if (strip.children.length === 1) pick(b, view);
@@ -290,18 +289,25 @@ async function openWide(r) {
       r.url ? h('button', { className: 'primary', onclick: () => window.open(r.url, '_blank', 'noopener') }, 'Abrir original') : null,
       h('button', { onclick: () => edit(r) }, 'Editar'),
       h('button', { className: 'quiet x', 'aria-label': 'Cerrar', title: 'Cerrar (Esc)', onclick: close }, '×')),
-    r.note ? h('p', { className: 'note' }, r.note) : null,
     stage, strip);
+  if (r.note) sheet.querySelector('.who').append(h('p', { className: 'note' }, r.note));
   sheet.className = 'wide';
   strip.hidden = true;
   if (showsEmbed(info, r)) add('Original', embedView);
   for (const [i, id] of r.shots.entries()) {
     const data = await store.shot(id);
     if (!stage.isConnected) return;
-    if (data) add('Captura ' + (i + 1), () => h('img', { src: data, alt: 'Captura ' + (i + 1), title: 'Clic para descargar',
-      onclick: () => h('a', { href: data, download: `stills-${r.id}-${i + 1}.jpg` }).click() }), data);
+    if (data) add('Captura ' + (i + 1), () => h('img', { src: data, alt: 'Captura ' + (i + 1) }), data);
   }
-  if (!strip.children.length) stage.replaceChildren(h('p', {}, 'Sin vista previa. Usa "Abrir original".'));
+  if (!strip.children.length) stage.replaceChildren(h('p', { className: 'none' }, 'Sin captura todavía'));
+  // Flechas para pasar de una captura a otra; un clic fuera de la imagen cierra.
+  stage.addEventListener('click', e => e.target === stage && close());
+  sheet.onkeydown = e => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key], all = [...strip.children];
+    if (!step || !stage.isConnected || all.length < 2) return;
+    const i = all.findIndex(b => b.getAttribute('aria-pressed') === 'true');
+    all[(i + step + all.length) % all.length].click();
+  };
 }
 
 /* ---------- guardar y editar ---------- */
