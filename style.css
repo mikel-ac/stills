@@ -1,11 +1,11 @@
 :root{color-scheme:light dark;--bg:#f3f1ec;--card:#e6e3db;--ink:#171715;--mute:#6d6a63;--line:#d3cfc5;--accent:#2638d9;--on:#fff;
-  --display:'Bricolage Grotesque','Helvetica Neue',sans-serif;--body:'Instrument Sans',system-ui,sans-serif}
+  --r:2px;--display:'Bricolage Grotesque','Helvetica Neue',sans-serif;--body:'Instrument Sans',system-ui,sans-serif}
 @media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#222220;--ink:#eeebe4;--mute:#98948b;--line:#34332f;--accent:#8793ff;--on:#10101c}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--body);padding-bottom:env(safe-area-inset-bottom)}
 button,input,textarea{font:inherit;color:inherit}
-button{cursor:pointer;border:1px solid var(--line);background:none;padding:9px 14px;border-radius:3px}
+button{cursor:pointer;border:1px solid var(--line);background:none;padding:9px 14px;border-radius:var(--r)}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
 button.quiet{border-color:transparent;color:var(--mute)}
 button.danger{border-color:transparent;color:#c2371f}
@@ -24,7 +24,7 @@ header{display:flex;align-items:center;gap:12px;padding:20px 28px 8px}
 h1{font:800 44px/1 var(--display);letter-spacing:-.045em;margin:0}
 #crumb{display:flex;align-items:center;gap:4px;font:500 24px/1.2 var(--display);color:var(--accent)}
 #crumb button{border:0;color:var(--mute);font-size:24px;line-height:1;padding:2px 8px}
-#menu{position:fixed;inset:auto;margin:0;width:260px;max-height:70dvh;overflow:auto;padding:6px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;box-shadow:0 12px 32px rgba(0,0,0,.28)}
+#menu{position:fixed;inset:auto;margin:0;width:260px;max-height:70dvh;overflow:auto;padding:6px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 12px 32px rgba(0,0,0,.28)}
 #menu button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;border:0;text-align:left;padding:10px 12px}
 #menu button:hover{background:var(--card)}
 #menu button[aria-current=true]{color:var(--accent);font-weight:600}
@@ -34,19 +34,29 @@ h1{font:800 44px/1 var(--display);letter-spacing:-.045em;margin:0}
 h1 span{display:inline-block;width:.17em;height:.17em;background:var(--accent);margin-left:.085em}
 #search{max-width:260px}
 #banner{margin:8px 28px 0;font-size:13px;color:var(--mute)}
-nav{display:flex;flex-wrap:wrap;gap:4px 22px;padding:14px 28px;border-bottom:1px solid var(--line)}
+nav{display:flex;gap:22px;padding:14px 28px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:none}
+nav.more{mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent)}
+nav.less{mask-image:linear-gradient(270deg,#000 calc(100% - 56px),transparent)}
+nav.more.less{mask-image:linear-gradient(90deg,transparent,#000 56px,#000 calc(100% - 56px),transparent)}
+#btnSearch{display:none}
+#btnSearch svg{display:block;width:20px;height:20px;stroke:currentColor;stroke-width:2;fill:none}
 nav button{border:0;border-bottom:3px solid transparent;border-radius:0;padding:4px 0;font:500 19px/1.3 var(--display);color:var(--mute);white-space:nowrap}
 nav button[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--accent)}
 nav small{font:11px var(--body);vertical-align:super;margin-left:3px}
-#grid{columns:5 240px;column-gap:18px;padding:22px 28px}
-.item{break-inside:avoid;margin:0 0 24px;display:block;width:100%;border:0;padding:0;text-align:left;border-radius:0}
-.item img{display:block;width:100%;background:var(--card)}
+#grid{display:flex;gap:18px;align-items:flex-start;padding:22px 28px}
+.col{flex:1;min-width:0}
+.item{margin:0 0 24px;display:block;width:100%;border:0;padding:0;text-align:left;border-radius:0}
+.item img{display:block;width:100%;background:var(--card);transition:filter .15s}
+.item img.yt{aspect-ratio:16/9;object-fit:cover}
+@media (hover:hover){.item:hover img,.item:hover .blank{filter:brightness(1.12)}}
 .item .blank{aspect-ratio:4/3;background:var(--card);display:flex;align-items:flex-end;padding:14px;font:800 26px/1.05 var(--display);letter-spacing:-.02em;overflow:hidden;overflow-wrap:anywhere}
 .item b{display:block;font-weight:600;margin-top:8px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .item em{display:block;font-style:normal;color:var(--mute);font-size:12.5px}
-.empty{column-span:all;max-width:520px;padding:40px 0}
+.empty{max-width:520px;padding:40px 0}
 .empty h2{font:800 34px/1.05 var(--display);letter-spacing:-.03em;margin:0 0 10px}
-dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:0;width:min(620px,100%);max-height:92dvh;border-radius:6px}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:0;width:min(620px,100%);max-height:92dvh;border-radius:var(--r)}
 dialog::backdrop{background:rgba(10,10,9,.6)}
 .pad{padding:22px 24px;display:flex;flex-direction:column;gap:16px}
 .pad h2{font:800 26px/1.1 var(--display);letter-spacing:-.025em;margin:0;overflow-wrap:anywhere}
@@ -59,7 +69,7 @@ dialog::backdrop{background:rgba(10,10,9,.6)}
 .shots.big{flex-direction:column}
 .shots.big img{height:auto;width:100%}
 .shots figure button{position:absolute;top:4px;right:4px;background:var(--bg);padding:0 8px}
-.drop{border:1px dashed var(--line);padding:14px;text-align:center;color:var(--mute);border-radius:3px}
+.drop{border:1px dashed var(--line);padding:14px;text-align:center;color:var(--mute);border-radius:var(--r)}
 iframe{width:100%;border:0;background:var(--card)}
 dialog.wide{width:100%;max-width:100%;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;overflow:hidden}
 dialog.wide .pad{height:100%;padding:20px 28px;gap:18px}
@@ -85,28 +95,31 @@ dialog.wide .pad{height:100%;padding:20px 28px;gap:18px}
 .row .end{margin-left:auto}
 .tagrow{display:flex;gap:6px;align-items:center}
 .tagrow button{padding:6px 10px}
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:3px;opacity:0;pointer-events:none;transition:opacity .2s;white-space:nowrap}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:var(--r);opacity:0;pointer-events:none;transition:opacity .2s;white-space:nowrap}
 #toast.on{opacity:1}
 #btnAdd{display:flex;align-items:center;justify-content:center;gap:8px}
 #btnAdd svg{width:16px;height:16px;stroke:currentColor;stroke-width:2.6;fill:none}
 @media (max-width:640px){
-  header{flex-wrap:wrap;padding:16px 16px 4px;gap:4px 8px}
-  h1{font-size:36px}
-  .brand{width:100%;order:-1}
-  header button.quiet{padding:8px 8px 8px 0}
-  #crumb{font-size:20px}
-  #search{order:3;max-width:none}
+  header{flex-wrap:wrap;padding:14px 16px 2px;gap:4px}
+  h1{font-size:34px}
+  .brand{display:contents}
+  h1{margin-right:auto}
+  #crumb{order:4;width:100%;font-size:20px}
+  header button.quiet{padding:9px 7px}
+  #btnSearch{display:block}
+  #search{display:none;order:3;max-width:none}
+  header.searching #search{display:block}
+  nav{padding:10px 16px}
+  #grid{gap:10px;padding:16px 16px 90px}
   #btnAdd{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:2;width:62px;height:62px;padding:0;border-radius:50%;box-shadow:0 4px 14px rgba(0,0,0,.25)}
   #btnAdd svg{width:28px;height:28px}
   #btnAdd span{display:none}
   #banner{margin:8px 16px 0}
-  nav{flex-wrap:nowrap;overflow-x:auto;padding:12px 16px;scrollbar-width:none}
-  #grid{columns:2;column-gap:10px;padding:16px 16px 90px}
   .item{margin-bottom:18px}
   .item .blank{font-size:19px;padding:10px}
-  dialog{width:100%;max-width:100%;margin:auto 0 0;border-width:1px 0 0;border-radius:10px 10px 0 0}
+  dialog{width:100%;max-width:100%;margin:auto 0 0;border-width:1px 0 0;border-radius:var(--r)}
   #toast{bottom:90px}
-  #menu{inset:auto 0 0 0;width:100%;max-width:100%;border-width:1px 0 0;border-radius:14px 14px 0 0;padding:10px 10px calc(14px + env(safe-area-inset-bottom))}
+  #menu{inset:auto 0 0 0;width:100%;max-width:100%;border-width:1px 0 0;border-radius:var(--r);padding:10px 10px calc(14px + env(safe-area-inset-bottom))}
   #menu::backdrop{background:rgba(10,10,9,.6)}
   #menu button{padding:15px 14px;font-size:16px}
 }

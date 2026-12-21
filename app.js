@@ -170,6 +170,19 @@ async function cloudStore() {
 }
 
 /* ---------- galería ---------- */
+function fadeFilters() {
+  const n = $('#filters');
+  n.classList.toggle('more', n.scrollLeft + n.clientWidth < n.scrollWidth - 2);
+  n.classList.toggle('less', n.scrollLeft > 2);
+}
+$('#filters').addEventListener('scroll', fadeFilters, { passive: true });
+window.addEventListener('resize', fadeFilters);
+// Con ratón, la rueda desplaza la fila de etiquetas en horizontal.
+$('#filters').addEventListener('wheel', e => {
+  const n = e.currentTarget;
+  if (n.scrollWidth <= n.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  e.preventDefault(); n.scrollLeft += e.deltaY;
+}, { passive: false });
 const tagName = id => state.tags.find(t => t.id === id)?.name;
 const namesOf = ref => ref.tags.map(tagName).filter(Boolean);
 const projectsOf = ref => (ref.projects || []).map(id => state.projects.find(p => p.id === id)?.name).filter(Boolean);
@@ -206,25 +219,57 @@ function render() {
       else { state.active.delete('none'); state.active.has(id) ? state.active.delete(id) : state.active.add(id); }
       render();
     }
-  }, label, h('small', {}, String(n)));
+  }, label, n ? h('small', {}, String(n)) : null);
+  const scrolled = $('#filters').scrollLeft;
   $('#filters').replaceChildren(
     filter(null, 'Todo', pool.length),
     ...state.tags.map(t => filter(t.id, t.name, pool.filter(r => r.tags.includes(t.id)).length)),
     ...(loose ? [filter('none', 'Sin etiquetar', loose)] : []));
+  $('#filters').scrollLeft = scrolled;
+  fadeFilters();
 
   const list = visible();
-  $('#grid').replaceChildren(...(list.length ? list.map(card) : [h('div', { className: 'empty' },
+  if (list.length) return layout(list);
+  $('#grid').replaceChildren(...([h('div', { className: 'empty' },
     h('h2', {}, pool.length ? 'Nada con ese filtro' : current ? 'Proyecto sin referencias' : 'El archivo está vacío'),
     h('p', {}, pool.length ? 'Quita alguna etiqueta o cambia la búsqueda.'
       : current ? 'Crea una con el botón +, o abre una referencia del archivo, pulsa Editar y marca este proyecto.'
       : 'Comparte algo desde el móvil, o pega aquí un enlace o una captura.'))]));
 }
 
+/* Columnas que se rellenan de izquierda a derecha: cada ficha va a la columna más corta. */
+const ratios = new Map();
+let columns = 0, pending;
+function columnCount() {
+  if (matchMedia('(max-width: 640px)').matches) return 2;
+  const style = getComputedStyle($('#grid'));
+  const width = $('#grid').clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  return Math.max(2, Math.min(5, Math.floor((width + 18) / 258)));
+}
+function layout(list) {
+  columns = columnCount();
+  const cols = Array.from({ length: columns }, () => ({ el: h('div', { className: 'col' }), height: 0 }));
+  for (const r of list) {
+    const target = cols.reduce((a, b) => b.height < a.height - .05 ? b : a);
+    const src = r.cover || r.thumb;
+    target.el.append(card(r));
+    target.height += (src ? ratios.get(src) ?? .75 : .75) + (src ? .22 : .1);
+  }
+  $('#grid').replaceChildren(...cols.map(c => c.el));
+}
+function measured(img, src) {
+  if (ratios.has(src) || !img.naturalWidth) return;
+  // Las miniaturas de YouTube traen franjas negras: se recortan a 16:9.
+  ratios.set(src, src.includes('ytimg.com') ? 9 / 16 : img.naturalHeight / img.naturalWidth);
+  clearTimeout(pending); pending = setTimeout(render, 60);
+}
+window.addEventListener('resize', () => { if (columns && columnCount() !== columns) render(); });
+
 function card(r) {
   const img = r.cover || r.thumb;
   const label = r.title || r.note || r.source;
   return h('button', { className: 'item', onclick: () => openRef(r) },
-    img ? h('img', { src: img, alt: '', loading: 'lazy' }) : h('div', { className: 'blank' }, label),
+    img ? h('img', { src: img, alt: '', className: img.includes('ytimg.com') ? 'yt' : '', onload: e => measured(e.target, img) }) : h('div', { className: 'blank' }, label),
     img ? h('b', {}, label) : null,
     h('em', {}, [r.source, ...namesOf(r)].join(' · ')));
 }
@@ -530,6 +575,12 @@ $('#btnProjects').onclick = e => {
   if (menu.matches(':popover-open')) menu.hidePopover(); else if (canSave()) openMenu();
 };
 $('#btnTags').onclick = () => canSave() && manageTags();
+$('#btnSearch').onclick = () => {
+  const open = $('header').classList.toggle('searching');
+  $('#btnSearch').setAttribute('aria-expanded', String(open));
+  if (open) $('#search').focus();
+  else if (state.query) { $('#search').value = state.query = ''; render(); }
+};
 $('#search').oninput = e => { state.query = e.target.value; render(); };
 
 document.addEventListener('paste', e => {
