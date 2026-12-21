@@ -93,8 +93,29 @@ dialog.wide .pad{height:100%;padding:20px 28px;gap:18px}
 .strip img{display:block;width:100%;height:100%;object-fit:cover}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row .end{margin-left:auto}
-.tagrow{display:flex;gap:6px;align-items:center}
-.tagrow button{padding:6px 10px}
+dialog.list{width:min(440px,100%)}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sortable{list-style:none;margin:0;padding:0}
+.sortable:empty{display:none}
+.sortable li{display:flex;align-items:center;gap:6px;height:44px;border-bottom:1px solid var(--line);background:var(--bg)}
+.sortable li.drag{background:var(--card);border-color:var(--accent)}
+.sortable input{flex:1;min-width:0;border:0;padding:6px 4px}
+.sortable small{color:var(--mute);font-size:12px;min-width:2ch;text-align:right;margin-right:4px}
+.sortable button{border:0;padding:0;height:34px;color:var(--mute)}
+.sortable .grip,.sortable .del{width:30px;flex:none;display:flex;align-items:center;justify-content:center}
+.sortable .quiet{padding:0 8px;font-size:13px}
+.sortable .grip{cursor:grab;touch-action:none;margin-left:-8px}
+.sortable .drag .grip{cursor:grabbing;color:var(--accent)}
+.sortable .del{margin-right:-6px}
+.sortable .del:hover,.sortable .del:focus-visible{color:#e0533c}
+.ico svg{display:block;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.grip .ico svg{stroke-width:2.6}
+.add{display:flex;align-items:center;gap:6px}
+.add .plus{width:22px;text-align:center;color:var(--accent);font-size:20px;flex:none}
+.add input{border:0;padding:6px 4px}
+.add button{border:0;color:var(--accent);font-weight:600;visibility:hidden}
+.add input:not(:placeholder-shown)+button{visibility:visible}
+.head h2:focus{outline:0}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:var(--r);opacity:0;pointer-events:none;transition:opacity .2s;white-space:nowrap}
 #toast.on{opacity:1}
 #btnAdd{display:flex;align-items:center;justify-content:center;gap:8px}

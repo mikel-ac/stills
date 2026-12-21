@@ -481,26 +481,97 @@ function edit(ref, draft = {}) {
   return me;
 }
 
-function manageTags() {
-  const commit = async list => { await store.saveTags(list); manageTags(); };
-  const move = (i, step) => { const l = [...state.tags]; [l[i], l[i + step]] = [l[i + step], l[i]]; commit(l); };
-  const fresh = h('input', { placeholder: 'Nueva etiqueta' });
-  const add = () => { const name = fresh.value.trim(); if (name) commit([...state.tags, { id: uid(), name }]); };
-  fresh.addEventListener('keydown', e => e.key === 'Enter' && add());
+/* ---------- listas editables (etiquetas y proyectos) ---------- */
+const icon = path => {
+  const span = h('span', { className: 'ico' });
+  span.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+  return span;
+};
+const GRIP = '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>';
+const CROSS = '<path d="M7 7l10 10M17 7L7 17"/>';
+
+/* Fila: tirador para arrastrar, nombre editable, nº de referencias, extras y borrar. */
+function editRow({ id, name, count, extra, onRename, onDelete, onOrder }) {
+  const grip = h('button', { className: 'grip', type: 'button', 'aria-label': `Mover ${name}. Arrastra o usa las flechas`, title: 'Arrastra para reordenar' }, icon(GRIP));
+  const row = h('li', { 'data-id': id }, grip,
+    h('input', { value: name, 'aria-label': 'Nombre', enterKeyHint: 'done',
+      onchange: e => { const v = e.target.value.trim(); if (v) onRename(v); else e.target.value = name; },
+      onkeydown: e => e.key === 'Enter' && e.target.blur() }),
+    h('small', {}, count ? String(count) : ''),
+    extra || null,
+    h('button', { className: 'del', type: 'button', 'aria-label': 'Borrar ' + name, title: 'Borrar', onclick: () => onDelete(row) }, icon(CROSS)));
+  const order = () => onOrder([...row.parentNode.children].map(li => li.dataset.id));
+
+  grip.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    e.preventDefault();
+    const list = row.parentNode, before = [...list.children].map(li => li.dataset.id).join();
+    let y = e.clientY, frame;
+    row.classList.add('drag');
+    const place = () => {
+      const others = [...list.children].filter(li => li !== row);
+      const next = others.find(li => { const r = li.getBoundingClientRect(); return y < r.top + r.height / 2; });
+      if (next ? row.nextElementSibling !== next : list.lastElementChild !== row) {
+        // Se mueven las demás filas, así la arrastrada no pierde el puntero.
+        others.forEach((li, i) => { if (next ? i < others.indexOf(next) : true) list.insertBefore(li, row); else list.append(li); });
+      }
+    };
+    const scroll = () => {
+      const box = sheet.getBoundingClientRect();
+      const step = y < box.top + 60 ? -7 : y > box.bottom - 60 ? 7 : 0;
+      if (step) { sheet.scrollTop += step; place(); }
+      frame = requestAnimationFrame(scroll);
+    };
+    const move = ev => { y = ev.clientY; place(); };
+    const end = () => {
+      cancelAnimationFrame(frame);
+      row.classList.remove('drag');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      if ([...list.children].map(li => li.dataset.id).join() !== before) order();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    scroll();
+  });
+  grip.addEventListener('keydown', e => {
+    const sibling = e.key === 'ArrowUp' ? row.previousElementSibling : e.key === 'ArrowDown' ? row.nextElementSibling : null;
+    if (!sibling) return;
+    e.preventDefault();
+    e.key === 'ArrowUp' ? row.parentNode.insertBefore(row, sibling) : row.parentNode.insertBefore(sibling, row);
+    grip.focus(); order();
+  });
+  return row;
+}
+const sortBy = (list, ids) => ids.map(id => list.find(x => x.id === id)).filter(Boolean);
+const addRow = (placeholder, onAdd) => {
+  const input = h('input', { placeholder, 'aria-label': placeholder, enterKeyHint: 'done' });
+  const go = () => { const name = input.value.trim(); if (name) onAdd(name); };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  return h('div', { className: 'add' }, h('span', { className: 'plus' }, '+'), input, h('button', { type: 'button', onclick: go }, 'Añadir'));
+};
+const listHead = title => h('div', { className: 'head' },
+  h('h2', { tabIndex: -1, autofocus: true }, title),
+  h('button', { className: 'primary', onclick: close }, 'Listo'));
+
+function manageTags(focusNew) {
+  const save = list => store.saveTags(list);
+  const add = addRow('Nueva etiqueta', async name => { await save([...state.tags, { id: uid(), name }]); manageTags(true); });
   show(
-    h('h2', {}, 'Etiquetas'),
-    ...state.tags.map((t, i) => h('div', { className: 'tagrow' },
-      h('input', { value: t.name, 'aria-label': 'Nombre de la etiqueta', onchange: e => {
-        const name = e.target.value.trim();
-        if (name) commit(state.tags.map(x => x.id === t.id ? { ...x, name } : x));
-      } }),
-      h('button', { disabled: i === 0, 'aria-label': 'Subir', onclick: () => move(i, -1) }, '↑'),
-      h('button', { disabled: i === state.tags.length - 1, 'aria-label': 'Bajar', onclick: () => move(i, 1) }, '↓'),
-      h('button', { className: 'danger', onclick: () => {
-        if (confirm(`¿Eliminar "${t.name}"? Las referencias se conservan.`)) commit(state.tags.filter(x => x.id !== t.id));
-      } }, 'Borrar'))),
-    h('div', { className: 'tagrow' }, fresh, h('button', { onclick: add }, 'Añadir')),
-    h('div', { className: 'row' }, h('button', { className: 'primary', onclick: close }, 'Listo')));
+    listHead('Etiquetas'),
+    h('ul', { className: 'sortable' }, state.tags.map(t => editRow({
+      id: t.id, name: t.name, count: state.refs.filter(r => r.tags.includes(t.id)).length,
+      onRename: name => save(state.tags.map(x => x.id === t.id ? { ...x, name } : x)),
+      onOrder: ids => save(sortBy(state.tags, ids)),
+      onDelete: row => {
+        if (confirm(`¿Eliminar "${t.name}"? Las referencias se conservan.`)) { save(state.tags.filter(x => x.id !== t.id)); row.remove(); }
+      }
+    }))),
+    add);
+  sheet.classList.add('list');
+  if (focusNew === true) add.querySelector('input').focus();
 }
 
 /* ---------- proyectos ---------- */
@@ -530,35 +601,39 @@ function openMenu() {
   menu.style.left = Math.max(12, Math.min(at.left, innerWidth - menu.offsetWidth - 12)) + 'px';
 }
 function manageProjects(focusNew) {
-  const commit = async list => { await store.saveProjects(list); manageProjects(); };
-  const change = (id, patch) => commit(state.projects.map(p => p.id === id ? { ...p, ...patch } : p));
-  const fresh = h('input', { placeholder: 'Nuevo proyecto' });
-  const add = async () => {
-    const name = fresh.value.trim();
-    if (!name) return;
+  const save = list => store.saveProjects(list);
+  const patch = (id, change) => save(state.projects.map(p => p.id === id ? { ...p, ...change } : p));
+  const row = p => editRow({
+    id: p.id, name: p.name, count: state.refs.filter(r => r.projects?.includes(p.id)).length,
+    extra: h('button', { className: 'quiet', type: 'button', onclick: async () => {
+      if (state.project === p.id) state.project = null;
+      await patch(p.id, { archived: !p.archived }); manageProjects();
+    } }, p.archived ? 'Recuperar' : 'Archivar'),
+    onRename: name => patch(p.id, { name }),
+    // Al reordenar una sección, la otra se queda como está.
+    onOrder: ids => {
+      const moved = sortBy(state.projects, ids);
+      let i = 0;
+      save(state.projects.map(x => ids.includes(x.id) ? moved[i++] : x));
+    },
+    onDelete: li => {
+      if (confirm(`¿Eliminar el proyecto "${p.name}"? Las referencias se conservan.`)) { save(state.projects.filter(x => x.id !== p.id)); li.remove(); }
+    }
+  });
+  const add = addRow('Nuevo proyecto', async name => {
     const p = { id: uid(), name };
-    await store.saveProjects([...state.projects, p]);
+    await save([...state.projects, p]);
     close(); openProject(p.id);
-  };
-  fresh.addEventListener('keydown', e => e.key === 'Enter' && add());
-  const row = p => h('div', { className: 'tagrow' },
-    h('input', { value: p.name, 'aria-label': 'Nombre del proyecto', onchange: e => {
-      const name = e.target.value.trim();
-      if (name) change(p.id, { name });
-    } }),
-    h('button', { onclick: () => { if (state.project === p.id) state.project = null; change(p.id, { archived: !p.archived }); } }, p.archived ? 'Recuperar' : 'Archivar'),
-    h('button', { className: 'danger', onclick: () => {
-      if (confirm(`¿Eliminar el proyecto "${p.name}"? Las referencias se conservan.`)) commit(state.projects.filter(x => x.id !== p.id));
-    } }, 'Borrar'));
+  });
   const old = state.projects.filter(p => p.archived);
   show(
-    h('h2', {}, 'Proyectos'),
-    h('div', { className: 'tagrow' }, fresh, h('button', { onclick: add }, 'Crear')),
-    ...state.projects.filter(p => !p.archived).map(row),
+    listHead('Proyectos'),
+    h('ul', { className: 'sortable' }, state.projects.filter(p => !p.archived).map(row)),
+    add,
     old.length ? h('div', { className: 'label' }, 'Archivados') : null,
-    ...old.map(row),
-    h('div', { className: 'row' }, h('button', { className: 'primary', onclick: close }, 'Listo')));
-  if (focusNew) fresh.focus();
+    old.length ? h('ul', { className: 'sortable' }, old.map(row)) : null);
+  sheet.classList.add('list');
+  if (focusNew) add.querySelector('input').focus();
 }
 
 /* ---------- entradas: botón, pegar, arrastrar, compartir, extensión ---------- */
